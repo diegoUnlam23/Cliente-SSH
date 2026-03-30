@@ -28,7 +28,7 @@ export const useSessions = () => {
       setActiveSessionId(sessions[sessions.length - 2]?.id || null)
     }
     // Avisar al proceso principal para liberar recursos
-    window.terminalAPI.sendData({ sessionId: id, data: '', close: true })
+    window.terminalAPI.disconnect(id)
   }
 
   return { sessions, activeSessionId, openSession, closeSession, setActiveSessionId }

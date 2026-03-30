@@ -34,7 +34,8 @@ contextBridge.exposeInMainWorld('terminalAPI', {
     return () => ipcRenderer.removeListener(channel, listener)
   },
 
-  connect: (payload: { sessionId: string; config: any }) => ipcRenderer.send('ssh-connect', payload)
+  connect: (payload: { sessionId: string; config: any }) => ipcRenderer.send('ssh-connect', payload),
+  disconnect: (sessionId: string) => ipcRenderer.send('terminal:close', sessionId)
 })
 
 contextBridge.exposeInMainWorld('ToolBar', {

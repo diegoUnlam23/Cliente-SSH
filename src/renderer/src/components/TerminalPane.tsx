@@ -9,10 +9,11 @@ interface TerminalPaneProps {
   session: SSHSession
   config: terminalConfig
   isActive: boolean
+  isFocused: boolean
   onCloseTab: () => void
 }
 
-export const TerminalPane: React.FC<TerminalPaneProps> = ({ session, config, isActive, onCloseTab }) => {
+export const TerminalPane: React.FC<TerminalPaneProps> = ({ session, config, isActive, isFocused, onCloseTab }) => {
   const termRef = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal | null>(null)
   const fitAddon = useRef<FitAddon | null>(null)
@@ -68,6 +69,13 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({ session, config, isA
       terminal.current.loadAddon(fitAddon.current)
       terminal.current.open(termRef.current)
 
+      // Enfocar inmediatamente si es la pestaña activa y tiene el foco del panel
+      if (isActive && isFocused) {
+        setTimeout(() => {
+          terminal.current?.focus()
+        }, 100)
+      }
+
       terminal.current.onData((data) => {
         if (isClosedRef.current) {
           const key = data.toLowerCase()
@@ -94,6 +102,18 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({ session, config, isA
       setTimeout(() => fitAddon.current?.fit(), 150)
     }
   }, [])
+
+  // Efecto para enfocar y ajustar tamaño cuando la pestaña se vuelve activa o recibe foco
+  useEffect(() => {
+    if (isActive && terminal.current) {
+      if (isFocused) {
+        setTimeout(() => {
+          terminal.current?.focus()
+        }, 50)
+      }
+      fitAddon.current?.fit()
+    }
+  }, [isActive, isFocused])
 
   useEffect(() => {
     if (!terminal.current) return

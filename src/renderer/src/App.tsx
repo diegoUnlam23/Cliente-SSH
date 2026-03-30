@@ -228,6 +228,7 @@ function App(): React.JSX.Element {
                           session={{ ...session, connection: latestConn }}
                           config={config}
                           isActive={pane.activeSessionId === id}
+                          isFocused={focusedPaneId === pane.id}
                           onCloseTab={() => closeSessionInPane(id, pane.id)}
                         />
                       )

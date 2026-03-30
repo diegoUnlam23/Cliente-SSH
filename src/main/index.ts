@@ -43,8 +43,8 @@ function registerIpcHandlers(): void {
     console.log(`[SSH] Intentando conectar a ${config.host} para la sesión ${sessionId}`)
 
     if (activeSessions.has(sessionId)) {
-      activeSessions.get(sessionId)?.conn.end()
-      activeSessions.delete(sessionId)
+      console.log(`[SSH] La sesión ${sessionId} ya está activa.`)
+      return
     }
 
     const conn = new Client()
