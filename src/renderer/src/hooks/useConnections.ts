@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { terminalConfig } from '../types/types'
 
 export interface SSHConnection {
   id: string
@@ -8,6 +9,7 @@ export interface SSHConnection {
   username: string
   password?: string
   encoding: string
+  config?: terminalConfig
 }
 
 export const useConnections = () => {
@@ -35,7 +37,18 @@ export const useConnections = () => {
 
   useEffect(() => {
     loadConnections()
+
+    // Escuchar cambios en las conexiones desde el sistema
+    const cleanup = window.terminalAPI.onData((data: string) => {
+      if (data === 'reload-connections') {
+        loadConnections()
+      }
+    }, 'system')
+
+    return () => {
+      if (typeof cleanup === 'function') cleanup()
+    }
   }, [])
 
-  return { connections, loading, addConnection, deleteConnection }
+  return { connections, loading, addConnection, deleteConnection, reloadConnections: loadConnections }
 }

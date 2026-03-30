@@ -8,11 +8,10 @@ import iconv from 'iconv-lite'
 
 const CONNECTIONS_FILE = join(app.getPath('userData'), 'connections.json')
 
-// Mapa para gestionar múltiples sesiones SSH activas
-const activeSessions = new Map<string, { conn: Client; stream: any }>()
+// Mapa para gestionar múltiples sesiones SSH activas con su configuración
+const activeSessions = new Map<string, { conn: Client; stream: any; encoding: string }>()
 
 function registerIpcHandlers(): void {
-  // Handlers de Conexiones JSON
   ipcMain.handle('get-connections', async () => {
     try {
       if (!existsSync(CONNECTIONS_FILE)) return []
@@ -34,19 +33,25 @@ function registerIpcHandlers(): void {
     }
   })
 
-  // Handlers de SSH Multi-sesión
+  ipcMain.on('broadcast-connections', () => {
+    BrowserWindow.getAllWindows().forEach((win) => {
+      win.webContents.send('system:reload-connections')
+    })
+  })
+
   ipcMain.on('ssh-connect', (event, { sessionId, config }) => {
     console.log(`[SSH] Intentando conectar a ${config.host} para la sesión ${sessionId}`)
-    
+
     if (activeSessions.has(sessionId)) {
       activeSessions.get(sessionId)?.conn.end()
       activeSessions.delete(sessionId)
     }
 
     const conn = new Client()
+    const encoding = config.encoding || 'UTF-8'
+
     conn
       .on('ready', () => {
-        console.log(`[SSH] Sesión ${sessionId} lista (ready)`)
         conn.shell(
           {
             term: 'xterm-256color',
@@ -54,20 +59,16 @@ function registerIpcHandlers(): void {
             rows: config.rows || 24
           },
           (err, stream) => {
-            if (err) {
-              console.error(`[SSH] Error al crear shell: ${err.message}`)
-              return event.reply(`ssh:error:${sessionId}`, err.message)
-            }
+            if (err) return event.reply(`ssh:error:${sessionId}`, err.message)
 
-            activeSessions.set(sessionId, { conn, stream })
+            activeSessions.set(sessionId, { conn, stream, encoding })
 
             stream.on('data', (data: Buffer) => {
-              const decoded = iconv.decode(data, config.encoding || 'UTF-8')
+              const decoded = iconv.decode(data, encoding)
               event.reply(`terminal:output:${sessionId}`, decoded)
             })
 
             stream.on('close', () => {
-              console.log(`[SSH] Stream cerrado para ${sessionId}`)
               conn.end()
               activeSessions.delete(sessionId)
               event.reply(`terminal:closed:${sessionId}`)
@@ -76,48 +77,34 @@ function registerIpcHandlers(): void {
         )
       })
       .on('keyboard-interactive', (_name, _instructions, _instructionsLang, prompts, finish) => {
-        console.log(`[SSH] Autenticación interactiva solicitada (${prompts.length} prompts)`)
-        if (prompts.length > 0 && config.password) {
-          finish([config.password])
-        } else {
-          finish([])
-        }
+        if (prompts.length > 0 && config.password) finish([config.password])
+        else finish([])
       })
-      .on('error', (err) => {
-        console.error(`[SSH] Error en conexión ${sessionId}: ${err.message}`)
-        event.reply(`ssh:error:${sessionId}`, err.message)
-      })
+      .on('error', (err) => event.reply(`ssh:error:${sessionId}`, err.message))
       .connect({
         host: config.host,
         port: config.port || 22,
         username: config.username,
         password: config.password,
-        tryKeyboard: true, // Forzar modo interactivo
-        agent: null,       // Ignorar agentes locales para evitar conflictos
+        tryKeyboard: true,
+        agent: null,
         readyTimeout: 40000,
-        keepaliveInterval: 10000,
-        // Añadir algoritmos comunes por si el servidor es muy moderno o antiguo
-        algorithms: {
-          serverHostKey: ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa'],
-          kex: ['curve25519-sha256@libssh.org', 'ecdh-sha2-nistp256', 'diffie-hellman-group14-sha256'],
-          cipher: ['aes128-ctr', 'aes192-ctr', 'aes256-ctr', 'aes128-gcm@openssh.com']
-        }
+        keepaliveInterval: 10000
       })
-
   })
 
   ipcMain.on('terminal:input', (_, { sessionId, data }) => {
     const session = activeSessions.get(sessionId)
     if (session?.stream?.writable) {
-      session.stream.write(data)
+      // CRÍTICO: Codificar la entrada usando el encoding de la sesión para teclas especiales
+      const encodedData = iconv.encode(data, session.encoding)
+      session.stream.write(encodedData)
     }
   })
 
   ipcMain.on('terminal:resize', (_, { sessionId, cols, rows }) => {
     const session = activeSessions.get(sessionId)
-    if (session?.stream) {
-      session.stream.setWindow(rows, cols, 0, 0)
-    }
+    if (session?.stream) session.stream.setWindow(rows, cols, 0, 0)
   })
 
   ipcMain.on('terminal:close', (_, sessionId) => {
@@ -154,25 +141,15 @@ function createWindow(): void {
   })
   ipcMain.on('window-maximize', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    if (win?.isMaximized()) {
-      win.unmaximize()
-    } else {
-      win?.maximize()
-    }
+    if (win?.isMaximized()) win.unmaximize()
+    else win?.maximize()
   })
   ipcMain.on('window-close', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     win?.close()
   })
 
-  ipcMain.on('subwindow', () => {
-    createSubWindows()
-  })
-
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  ipcMain.on('subwindow', () => createSubWindows())
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -188,25 +165,19 @@ app.whenReady().then(() => {
   })
   registerIpcHandlers()
   createWindow()
-  app.on('activate', function () {
+  app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
-
-process.on('uncaughtException', (error) => {
-  console.log('Capturado error global:', error)
+  if (process.platform !== 'darwin') app.quit()
 })
 
 function createSubWindows() {
   const subWindow = new BrowserWindow({
-    width: 450,
-    height: 550,
+    width: 1050,
+    height: 650,
     show: false,
     autoHideMenuBar: true,
     frame: false,
@@ -225,7 +196,5 @@ function createSubWindows() {
     subWindow.loadURL(`file://${indexPath}#/settings`)
   }
 
-  subWindow.once('ready-to-show', () => {
-    subWindow.show()
-  })
+  subWindow.once('ready-to-show', () => subWindow.show())
 }

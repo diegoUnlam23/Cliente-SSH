@@ -5,7 +5,7 @@ import { TerminalPane } from './components/TerminalPane'
 import { useSessions } from './hooks/useSessions'
 import { useConnections } from './hooks/useConnections'
 import { terminalConfig } from './types/types'
-import { X, GripVertical, Maximize2 } from 'lucide-react'
+import { X, GripVertical, Maximize2, KeyRound } from 'lucide-react'
 
 interface Pane {
   id: string
@@ -15,19 +15,36 @@ interface Pane {
 
 function App(): React.JSX.Element {
   const { sessions, openSession, closeSession } = useSessions()
-  const { connections, addConnection, deleteConnection } = useConnections()
-  
+  const { connections, addConnection, deleteConnection, reloadConnections } = useConnections()
+
   const [panes, setPanes] = useState<Pane[]>([])
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   const [draggedSessionId, setDraggedSessionId] = useState<string | null>(null)
-  const [dropZone, setDropZone] = useState<{ paneId: string, position: 'top' | 'bottom' | 'left' | 'right' | 'center' } | null>(null)
+  const [dropZone, setDropZone] = useState<{
+    paneId: string
+    position: 'top' | 'bottom' | 'left' | 'right' | 'center'
+  } | null>(null)
 
   const [config, setConfig] = useState<terminalConfig>({
-    fontFamily: 'monospace', fontSize: 14, cursorBlink: true, cursorStyle: 'block', encoding: 'UTF-8', bellStyle: 'none', backspaceKey: '127',
+    fontFamily: 'monospace',
+    fontSize: 14,
+    cursorBlink: true,
+    cursorStyle: 'block',
+    encoding: 'UTF-8',
+    bellStyle: 'none',
+    backspaceKey: '127',
     theme: { background: '#0f172a', foreground: '#f8fafc', cursor: '#f8fafc' }
   })
 
-  // Sincronización quirúrgica de sesiones y paneles
+  // Escuchar eventos globales de sistema para recargar conexiones
+  useEffect(() => {
+    const cleanup = window.terminalAPI.onData(() => {
+      reloadConnections()
+    }, 'system')
+    return () => { if (typeof cleanup === 'function') cleanup() }
+  }, [])
+
+  // Sincronización de sesiones y paneles
   useEffect(() => {
     if (sessions.length === 0) {
       setPanes([])
@@ -36,29 +53,34 @@ function App(): React.JSX.Element {
     }
 
     const lastSession = sessions[sessions.length - 1]
-    
-    setPanes(prev => {
-      // Si la sesión ya está asignada a algún panel, no hacemos nada
-      if (prev.some(p => p.sessionIds.includes(lastSession.id))) return prev
 
-      // Si no hay paneles, creamos el primero
+    setPanes((prev) => {
+      // Si la sesión ya está asignada, no hacer nada
+      if (prev.some((p) => p.sessionIds.includes(lastSession.id))) return prev
+
+      // Si no hay paneles, crear el primero
       if (prev.length === 0) {
         setFocusedPaneId('main-pane')
         return [{ id: 'main-pane', sessionIds: [lastSession.id], activeSessionId: lastSession.id }]
       }
 
-      // Añadir la sesión al panel enfocado o al primero disponible
-      return prev.map(p => {
-        if (p.id === (focusedPaneId || prev[0].id)) {
-          return { ...p, sessionIds: [...p.sessionIds, lastSession.id], activeSessionId: lastSession.id }
+      // Añadir al panel enfocado
+      const targetPaneId = focusedPaneId || prev[0].id
+      return prev.map((p) => {
+        if (p.id === targetPaneId) {
+          return {
+            ...p,
+            sessionIds: [...p.sessionIds, lastSession.id],
+            activeSessionId: lastSession.id
+          }
         }
         return p
       })
     })
-  }, [sessions])
+  }, [sessions.length]) // Solo reaccionar cuando cambia el número de sesiones
 
   const handleDragStart = (sessionId: string) => setDraggedSessionId(sessionId)
-  
+
   const handleDragOver = (e: React.DragEvent, paneId: string) => {
     e.preventDefault()
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -78,43 +100,51 @@ function App(): React.JSX.Element {
     e.preventDefault()
     if (!draggedSessionId || !dropZone) return
 
-    setPanes(prev => {
-      // 1. Quitar de paneles anteriores
-      let next = prev.map(p => ({ ...p, sessionIds: p.sessionIds.filter(id => id !== draggedSessionId) }))
-      
+    setPanes((prev) => {
+      let next = prev.map((p) => ({
+        ...p,
+        sessionIds: p.sessionIds.filter((id) => id !== draggedSessionId)
+      }))
+
       if (dropZone.position === 'center') {
-        const target = next.find(p => p.id === targetPaneId)
+        const target = next.find((p) => p.id === targetPaneId)
         if (target) {
           target.sessionIds.push(draggedSessionId)
           target.activeSessionId = draggedSessionId
           setFocusedPaneId(target.id)
         }
       } else {
-        // Crear nuevo panel (Split)
         const newPaneId = crypto.randomUUID()
-        const newPane: Pane = { id: newPaneId, sessionIds: [draggedSessionId], activeSessionId: draggedSessionId }
-        const targetIdx = next.findIndex(p => p.id === targetPaneId)
-        
+        const newPane: Pane = {
+          id: newPaneId,
+          sessionIds: [draggedSessionId],
+          activeSessionId: draggedSessionId
+        }
+        const targetIdx = next.findIndex((p) => p.id === targetPaneId)
         const isAfter = dropZone.position === 'right' || dropZone.position === 'bottom'
         next.splice(isAfter ? targetIdx + 1 : targetIdx, 0, newPane)
         setFocusedPaneId(newPaneId)
       }
-      return next.filter(p => p.sessionIds.length > 0)
+      return next.filter((p) => p.sessionIds.length > 0)
     })
     setDropZone(null)
   }
 
   const closeSessionInPane = (sessionId: string, paneId: string) => {
     closeSession(sessionId)
-    setPanes(prev => {
-      const next = prev.map(p => {
+    setPanes((prev) => {
+      const next = prev.map((p) => {
         if (p.id === paneId) {
-          const filtered = p.sessionIds.filter(id => id !== sessionId)
-          return { ...p, sessionIds: filtered, activeSessionId: filtered[filtered.length - 1] || null }
+          const filtered = p.sessionIds.filter((id) => id !== sessionId)
+          return {
+            ...p,
+            sessionIds: filtered,
+            activeSessionId: filtered[filtered.length - 1] || null
+          }
         }
         return p
       })
-      return next.filter(p => p.sessionIds.length > 0)
+      return next.filter((p) => p.sessionIds.length > 0)
     })
   }
 
@@ -122,58 +152,100 @@ function App(): React.JSX.Element {
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-300">
       <TittleBar />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar connections={connections} onConnect={openSession} onAdd={addConnection} onDelete={deleteConnection} />
+        <Sidebar
+          connections={connections}
+          onConnect={openSession}
+          onAdd={addConnection}
+          onDelete={deleteConnection}
+        />
 
         <main className="flex-1 flex overflow-hidden border-l border-slate-900 bg-slate-950">
           {panes.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-700 gap-4">
-               <Maximize2 className="w-12 h-12 opacity-10" />
-               <p className="text-[10px] uppercase tracking-widest font-bold">No Active Sessions</p>
+              <Maximize2 className="w-12 h-12 opacity-10" />
+              <p className="text-[10px] uppercase tracking-widest font-bold">No Active Sessions</p>
             </div>
           ) : (
-            <div className="flex flex-1 h-full w-full overflow-hidden">
+            <div className="flex flex-1 h-full gap-2 w-full overflow-hidden p-2">
               {panes.map((pane) => (
-                <div 
-                  key={pane.id} 
-                  className={`flex-1 flex flex-col border-r border-slate-900 last:border-0 relative min-w-0 ${focusedPaneId === pane.id ? 'ring-1 ring-inset ring-blue-500/20' : ''}`}
+                <div
+                  key={pane.id}
+                  className={`flex-1 flex flex-col border-r border-slate-700 last:border-0 relative min-w-0 ${focusedPaneId === pane.id ? 'ring-1 ring-inset ring-blue-500/20' : ''}`}
                   onClick={() => setFocusedPaneId(pane.id)}
                   onDragOver={(e) => handleDragOver(e, pane.id)}
                   onDrop={(e) => handleDrop(e, pane.id)}
                   onDragLeave={() => setDropZone(null)}
                 >
-                  <div className="flex bg-slate-900 border-b border-slate-800 h-9 items-center overflow-hidden">
-                    <div className="flex flex-1 h-full overflow-x-auto no-scrollbar scroll-smooth">
-                      {pane.sessionIds.map(id => {
-                        const session = sessions.find(s => s.id === id)
+                  <div className="flex bg-slate-900 border-b border-slate-800 h-7 items-center overflow-hidden">
+                    <div className="flex flex-1 h-full overflow-x-auto no-scrollbar scroll-smooth ">
+                      {pane.sessionIds.map((id) => {
+                        const session = sessions.find((s) => s.id === id)
                         if (!session) return null
                         return (
                           <div
-                            key={id} draggable onDragStart={() => handleDragStart(id)}
-                            onClick={(e) => { e.stopPropagation(); setPanes(prev => prev.map(p => p.id === pane.id ? { ...p, activeSessionId: id } : p)) }}
+                            key={id}
+                            draggable
+                            onDragStart={() => handleDragStart(id)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setPanes((prev) =>
+                                prev.map((p) =>
+                                  p.id === pane.id ? { ...p, activeSessionId: id } : p
+                                )
+                              )
+                            }}
                             className={`group flex items-center h-full px-3 min-w-[120px] border-r border-slate-800 cursor-pointer text-[11px] font-medium transition-colors ${
-                              pane.activeSessionId === id ? 'bg-slate-800 text-blue-400 border-b-2 border-b-blue-500' : 'bg-slate-900 text-slate-500 hover:bg-slate-800/50'
+                              pane.activeSessionId === id
+                                ? 'bg-slate-800 text-blue-400 border-b-2 border-b-blue-500 rounded-t-lg'
+                                : 'bg-slate-900 text-slate-500 hover:bg-slate-800/50'
                             }`}
                           >
-                            <GripVertical className="w-3 h-3 mr-1 opacity-20" />
-                            <span className="truncate flex-1">{session.connection.name}</span>
-                            <X className="w-3 h-3 ml-2 opacity-0 group-hover:opacity-100 hover:text-white" onClick={(e) => { e.stopPropagation(); closeSessionInPane(id, pane.id) }} />
+                            <KeyRound className="w-3 h-3 mr-1 opacity-20" />
+                            <span className="truncate flex-1 pl-2 text-[13px]">
+                              {session.connection.name}
+                            </span>
+                            <X
+                              className="w-3 h-3 ml-2 opacity-0 group-hover:opacity-100 hover:text-white"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                closeSessionInPane(id, pane.id)
+                              }}
+                            />
                           </div>
                         )
                       })}
                     </div>
                   </div>
 
-                  <div className="flex-1 relative bg-slate-950 overflow-hidden">
-                    {pane.sessionIds.map(id => (
-                      <TerminalPane key={id} session={sessions.find(s => s.id === id)!} config={config} isActive={pane.activeSessionId === id} />
-                    ))}
+                  <div className="flex-1 relative bg-slate-950 overflow-hidden ">
+                    {pane.sessionIds.map((id) => {
+                      const session = sessions.find((s) => s.id === id)
+                      if (!session) return null
+                      const latestConn = connections.find((c) => c.id === session.connection.id) || session.connection
+                      return (
+                        <TerminalPane
+                          key={id}
+                          session={{ ...session, connection: latestConn }}
+                          config={config}
+                          isActive={pane.activeSessionId === id}
+                          onCloseTab={() => closeSessionInPane(id, pane.id)}
+                        />
+                      )
+                    })}
                     {dropZone?.paneId === pane.id && (
-                      <div className={`absolute pointer-events-none bg-blue-500/10 border-2 border-blue-500/30 z-50 transition-all ${
-                        dropZone.position === 'left' ? 'inset-y-0 left-0 w-1/2' :
-                        dropZone.position === 'right' ? 'inset-y-0 right-0 w-1/2' :
-                        dropZone.position === 'top' ? 'inset-x-0 top-0 h-1/2' :
-                        dropZone.position === 'bottom' ? 'inset-x-0 bottom-0 h-1/2' : 'inset-0'
-                      }`} />
+                      <div
+                        className={`absolute pointer-events-none bg-blue-500/10 border-2 border-blue-500/30 z-50 transition-all ${
+                          dropZone.position === 'left'
+                            ? 'inset-y-0 left-0 w-1/2'
+                            : dropZone.position === 'right'
+                              ? 'inset-y-0 right-0 w-1/2'
+                              : dropZone.position === 'top'
+                                ? 'inset-x-0 top-0 h-1/2'
+                                : dropZone.position === 'bottom'
+                                  ? 'inset-x-0 bottom-0 h-1/2'
+                                  : 'inset-0'
+                        }`}
+                      />
                     )}
                   </div>
                 </div>

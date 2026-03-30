@@ -1,42 +1,39 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
-// Custom APIs for renderer
-const api = {}
-
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
-}
 
 contextBridge.exposeInMainWorld('terminalAPI', {
   // Conexiones
   getConnections: () => ipcRenderer.invoke('get-connections'),
   saveConnections: (connections: any[]) => ipcRenderer.invoke('save-connections', connections),
+  
+  // Notificar cambios a todas las ventanas
+  notifyUpdate: () => ipcRenderer.send('broadcast-connections'),
 
   // SSH & Terminal
   sendData: (data: any) => ipcRenderer.send('terminal:input', data),
-  resize: (sessionId: string, cols: number, rows: number) => ipcRenderer.send('terminal:resize', { sessionId, cols, rows }),
+  resize: (payload: { sessionId: string; cols: number; rows: number }) => ipcRenderer.send('terminal:resize', payload),
 
   onData: (callback: (data: string) => void, sessionId: string) => {
-    ipcRenderer.removeAllListeners(`terminal:output:${sessionId}`)
-    ipcRenderer.on(`terminal:output:${sessionId}`, (_event, data) => callback(data))
+    const channel = sessionId === 'system' ? 'system:reload-connections' : `terminal:output:${sessionId}`
+    const listener = (_event: any, data: string) => callback(data)
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.removeListener(channel, listener)
   },
+
   onSSHError: (callback: (msg: string) => void, sessionId: string) => {
-    ipcRenderer.removeAllListeners(`ssh:error:${sessionId}`)
-    ipcRenderer.on(`ssh:error:${sessionId}`, (_event, msg) => callback(msg))
+    const channel = `ssh:error:${sessionId}`
+    const listener = (_event: any, msg: string) => callback(msg)
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.removeListener(channel, listener)
   },
+
+  // NUEVO: Listener para cierre de sesión
+  onClose: (callback: () => void, sessionId: string) => {
+    const channel = `terminal:closed:${sessionId}`
+    const listener = () => callback()
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.removeListener(channel, listener)
+  },
+
   connect: (payload: { sessionId: string; config: any }) => ipcRenderer.send('ssh-connect', payload)
 })
 

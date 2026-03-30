@@ -1,50 +1,44 @@
-# SSH Client - Resumen de Sesión
+# SSH Client - Resumen de Sesión (Actualizado)
 
 ## 🚀 Estado Actual del Proyecto
-El proyecto es un cliente SSH avanzado desarrollado con **Electron, React y TypeScript**. Se ha implementado una arquitectura multi-sesión escalable con un sistema de layout dinámico inspirado en IDEs modernos como Zed o VS Code.
+El proyecto ha evolucionado a un cliente SSH altamente personalizable con soporte para configuraciones independientes por conexión y una interfaz de ajustes avanzada.
 
-## ✨ Funcionalidades Implementadas
+## ✨ Funcionalidades Implementadas en esta Sesión
 
-### 1. Proceso Principal (Main Process)
-- **Multi-sesión SSH**: Gestión de múltiples conexiones simultáneas mediante un `Map` indexado por `sessionId`.
-- **Autenticación SSH Robusta**:
-    - Soporte para métodos `password` y `keyboard-interactive`.
-    - Configuración de algoritmos modernos (SHA-2, Ed25519) para máxima compatibilidad.
-    - Desactivación de agentes SSH locales (`agent: null`) para evitar conflictos de autenticación.
-- **Persistencia JSON**: Handlers de IPC para leer/escribir `connections.json` en la carpeta `userData`.
-- **Ventanas Múltiples**: Soporte para ventana principal y ventana de ajustes independiente mediante rutas de hash (`#/settings`).
-- **Control de Ventanas Genérico**: Los botones de la barra de título actúan sobre la ventana que los solicita.
+### 1. Sistema de Configuración Avanzada
+- **Ajustes por Sesión**: Ahora cada conexión guarda su propia configuración (fuentes, colores, cursor, codificación) en `connections.json`.
+- **SettingsModal Rediseñado**:
+    - Interfaz moderna con navegación lateral (`aside`).
+    - Pestaña de **Sesiones** para elegir qué perfil configurar.
+    - Pestaña de **Terminal** para cursor (estilo y parpadeo) y tipografía.
+    - Pestaña de **Teclado** para codificación (UTF-8, Latin-1, etc.) y comportamiento de la tecla Backspace.
+- **Gestión de Colores**:
+    - Implementación de **Esquemas de Colores** (Dracula, Nord, One Dark, Default).
+    - Personalización manual de colores de fondo, texto y los 8 colores ANSI básicos.
 
-### 2. Interfaz de Usuario (Renderer)
-- **Layout de Mosaico (Tiling)**:
-    - Sistema de paneles dinámicos que permite dividir la pantalla en 4 direcciones (arriba, abajo, izquierda, derecha) mediante arrastre.
-    - Indicadores visuales de "zonas calientes" (hot zones) durante el arrastre.
-    - Distribución de espacio equitativa (50/50) mediante Flexbox.
-- **Gestión de Pestañas**:
-    - Pestañas arrastrables y reordenables dentro de cada panel.
-    - Estilo visual minimalista inspirado en el editor Zed.
-- **Sidebar Funcional**:
-    - Formulario para añadir nuevas conexiones (Nombre, Host, Puerto, Usuario, Password).
-    - Lista de conexiones persistente con opción de borrado.
-- **Terminal (xterm.js)**:
-    - Componente `TerminalPane` que encapsula la lógica de `xterm.js` y `FitAddon`.
-    - Suscripción dinámica a canales de datos específicos por sesión.
+### 2. Terminal (xterm.js) - Robustez y Reactividad
+- **Actualización en Caliente**: Los cambios de diseño se aplican instantáneamente a las terminales abiertas sin necesidad de reiniciar la conexión.
+- **Gestión de Cierre de Sesión**:
+    - Mensaje visual claro cuando el servidor cierra la conexión.
+    - Atajos de teclado en terminal: `R` para Reconectar, `X` para Cerrar pestaña.
+- **Corrección de Teclas de Función**: Se arregló el soporte para F1-F12 mediante la codificación de entrada como `Buffer` en el proceso principal y el uso de `Refs` para la configuración en el renderizado.
+- **Sincronización de Datos**: Separación de la creación de la terminal y los listeners de datos para evitar pantallas en blanco tras renderizados de React.
 
-### 3. Barra de Títulos (TitleBars)
-- **`TittleBar.tsx`**: Barra principal con menú de opciones, título y controles de ventana.
-- **`SubTitleBar.tsx`**: Barra minimalista para la ventana de ajustes (solo minimizar y cerrar).
+### 3. Sincronización Multi-ventana
+- **Broadcast System**: Implementación de un puente IPC (`broadcast-connections`) que notifica a la ventana principal cuando se guardan cambios en la ventana de ajustes.
+- **Recarga Automática**: La ventana principal escucha el canal `system` y actualiza el estado de las conexiones y terminales en tiempo real.
 
-## 🛠️ Problemas Resueltos en esta Sesión
-1.  **Error SSH "methods failed"**: Se solucionó forzando la desactivación del agente local y añadiendo soporte interactivo de teclado.
-2.  **Sincronización de Sesiones**: Se corrigió el `useEffect` en `App.tsx` para que las nuevas sesiones aparezcan instantáneamente en el panel enfocado.
-3.  **Layout Split**: Se ajustó la lógica de división para que sea intuitiva (multidireccional) y respete las proporciones de pantalla.
-4.  **Error en Preload**: Se corrigió un typo crítico (`exposeInInMainWorld`) que impedía la comunicación entre procesos.
+## 🛠️ Problemas Resueltos
+1.  **Persistencia de Colores**: Se corrigió el error de "referencia antigua" en React que impedía guardar los colores correctamente.
+2.  **Pérdida de Buffer ANSI**: Se implementó un *deep merge* del tema para evitar que los colores ANSI se borraran al cambiar solo el fondo.
+3.  **Teclas F1-F12**: Se solucionó la corrupción de secuencias de escape asegurando el encoding correcto en el envío de datos SSH.
+4.  **Pantalla en Blanco**: Se reestructuraron los `useEffect` en `TerminalPane` para asegurar que los listeners de datos siempre estén conectados.
 
 ## 📝 Próximos Pasos
-- Implementar la sincronización de configuraciones (colores, fuentes) entre la ventana de ajustes y la ventana principal.
-- Añadir soporte para llaves SSH (archivos `.pem`/`.pub`).
-- Mejorar el feedback visual de conexión (spinner/loading state).
-- Implementar búsqueda en el buffer de la terminal.
+- Añadir soporte para archivos de identidad (llaves SSH .pem/.pub).
+- Implementar un sistema de búsqueda (`SearchAddon`) dentro del buffer de la terminal.
+- Añadir un indicador de latencia (ping) en la barra de pestañas.
+- Soporte para túneles SSH (Port Forwarding).
 
 ---
 *Sesión finalizada el 30 de marzo de 2026.*

@@ -3,7 +3,7 @@ import { Minus, X } from 'lucide-react'
 export const SubTitleBar = (): React.JSX.Element => {
   return (
     <div
-      className="flex justify-end w-full h-8 bg-slate-900 text-slate-400 items-center select-none"
+      className="flex justify-end w-full h-8 bg-slate-900 text-slate-400 items-center select-none border-b border-slate-700"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <div className="flex h-full" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
